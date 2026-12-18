@@ -73,7 +73,7 @@ def generate_kimodo_bvh(args, out_dir):
     return stem.with_suffix(".bvh")
 
 
-def load_soma_robot_config(robot):
+def load_soma_robot_config(robot, out_dir):
     from soma_retargeter.io import utils as io_utils
     from soma_retargeter.pipelines import utils as pipeline_utils
     from soma_retargeter.robotics import robot_registry
@@ -82,9 +82,21 @@ def load_soma_robot_config(robot):
     retargeter_config = pipeline_utils.get_retargeter_config("soma", robot)
     scaler_config = io_utils.load_json(os.path.join(asset_root, retargeter_config["human_robot_scaler_config"]))
     asset = pipeline_utils.get_target_asset_path(robot)
-    if "xml_path" not in asset:
-        raise ValueError(f"[compare] {robot} has no MJCF; GMR (MuJoCo) needs an xml_path robot.")
-    return retargeter_config, scaler_config, asset["xml_path"]
+    if "xml_path" in asset:
+        xml_path = asset["xml_path"]
+    elif "urdf_path" in asset:
+        urdf_path = pathlib.Path(asset["urdf_path"]).resolve()
+        spec = mj.MjSpec.from_file(str(urdf_path))
+        spec.meshdir = str(urdf_path.parent)
+        spec.compiler.fusestatic = False
+        root = spec.worldbody.first_body()
+        if not any(j.type == mj.mjtJoint.mjJNT_FREE for j in root.joints):
+            root.add_freejoint(name="floating_base_joint")
+        xml_path = str((out_dir / f"{robot}_mujoco.xml").resolve())
+        pathlib.Path(xml_path).write_text(spec.to_xml(), encoding="utf-8")
+    else:
+        raise ValueError(f"[compare] {robot} has neither xml_path nor urdf_path.")
+    return retargeter_config, scaler_config, xml_path
 
 
 def build_gmr_ik_config(retargeter_config, scaler_config):
@@ -524,7 +536,7 @@ def main():
     bvh_path = pathlib.Path(args.bvh) if args.bvh else generate_kimodo_bvh(args, out_dir)
     print(f"[compare] Source BVH: {bvh_path}")
 
-    retargeter_config, scaler_config, xml_path = load_soma_robot_config(args.robot)
+    retargeter_config, scaler_config, xml_path = load_soma_robot_config(args.robot, out_dir)
     ik_config = build_gmr_ik_config(retargeter_config, scaler_config)
     targets, fps = compute_targets(bvh_path, retargeter_config, scaler_config)
 

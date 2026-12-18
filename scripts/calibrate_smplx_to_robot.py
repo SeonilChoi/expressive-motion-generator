@@ -1,7 +1,6 @@
 """Regenerate a SMPL-X -> robot IK config from the robot's own MJCF.
 
     python scripts/calibrate_smplx_to_robot.py bdx
-    python scripts/calibrate_smplx_to_robot.py arti_h1
     python scripts/calibrate_smplx_to_robot.py            # all of the above
 
 Run from the repo root. Writing the config by hand is error prone and it silently
@@ -74,22 +73,6 @@ ROBOTS = {
               ("right_foot",      "right_foot",  (300, 10), (300, 10)),
               ("neck",            "neck",        (  0,  2), (  0,  2)),
               ("head",            "head",        (  0, 20), (  0, 10))],
-    ),
-    "arti_h1": dict(
-        xml="assets/arti_h1/arti_h1.xml", root="trunk",
-        sole_geoms=("left_foot_collision", "right_foot_collision"),
-        # 6 DoF per leg with a pitch+roll ankle, so the foot can actually follow the
-        # human foot's orientation: ankle/foot rotation is weighted higher than BDX.
-        # Legs only - no neck, head or arms to map.
-        spec=[("trunk",               "pelvis",      (300, 40), (300, 40)),
-              ("left_thigh",          "left_hip",    (  0,  5), (  0,  2)),
-              ("right_thigh",         "right_hip",   (  0,  5), (  0,  2)),
-              ("left_shin",           "left_knee",   (  0,  5), (  0,  2)),
-              ("right_shin",          "right_knee",  (  0,  5), (  0,  2)),
-              ("left_foot_rotation",  "left_ankle",  (  0, 10), (  5, 10)),
-              ("right_foot_rotation", "right_ankle", (  0, 10), (  5, 10)),
-              ("left_foot",           "left_foot",   (300, 20), (300, 20)),
-              ("right_foot",          "right_foot",  (300, 20), (300, 20))],
     ),
 }
 
