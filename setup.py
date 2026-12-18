@@ -94,7 +94,16 @@ class CMakeBuild(build_ext):
                     )
 
 
-kimodo_packages = find_packages(include=["kimodo", "kimodo.*", "general_motion_retargeting", "general_motion_retargeting.*"])
+kimodo_packages = find_packages(
+    include=[
+        "kimodo",
+        "kimodo.*",
+        "general_motion_retargeting",
+        "general_motion_retargeting.*",
+        "soma_retargeter",
+        "soma_retargeter.*",
+    ]
+)
 
 # When set (e.g. in Docker), do not bundle motion_correction here; it is installed
 # separately (e.g. from docker_requirements.txt as ./MotionCorrection) non-editable.

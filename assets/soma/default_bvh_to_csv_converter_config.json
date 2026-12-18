@@ -1,0 +1,10 @@
+{
+	"import_folder": "assets/soma/motions/bvh",
+	"export_folder": "outputs/soma",
+	"batch_size": 100,
+	"retargeter": "Newton",
+	"retarget_source": "soma",
+	"retarget_target": "unitree_g1",
+	"retarget_source_facing_direction": "Mujoco",
+	"extra_robot_paths": ["assets/soma/robotics"]
+}
