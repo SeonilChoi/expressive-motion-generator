@@ -261,6 +261,12 @@ def rest_foot_height(model, scaler_config, foot_body):
     return float(data.xpos[mj.mj_name2id(model, mj.mjtObj.mjOBJ_BODY, foot_body)][2])
 
 
+def hand_error_cm(tracking):
+    """Mean hand position error; NaN when the robot has no mapped hands (e.g. BDX)."""
+    errs = [tracking[j]["pos_err_cm"].mean() for j in ("LeftHand", "RightHand") if j in tracking]
+    return float(np.mean(errs)) if errs else float("nan")
+
+
 def compute_metrics(model, qpos, targets, fps, contact_masks, foot_rest):
     bodies = [t["body"] for t in targets.values()]
     pos, quat = forward_kinematics(model, qpos, bodies)
@@ -311,7 +317,7 @@ def compute_metrics(model, qpos, targets, fps, contact_masks, foot_rest):
             "pos_err_max_cm": pos_max,
             "rot_err_mean_deg": rot_mean,
             "rot_err_max_deg": rot_max,
-            "hand_pos_err_mean_cm": float(np.mean([tracking[j]["pos_err_cm"].mean() for j in ("LeftHand", "RightHand")])),
+            "hand_pos_err_mean_cm": hand_error_cm(tracking),
             "foot_pos_err_mean_cm": float(np.mean([tracking[j]["pos_err_cm"].mean() for j in FOOT_JOINTS.values()])),
             "foot_skate_cm_s": float(np.mean([f["skate_cm_s"] for f in feet.values()])),
             "foot_skate_dist_cm": float(sum(f["skate_dist_cm"] for f in feet.values())),
@@ -413,8 +419,9 @@ def write_report(out_dir, info, results, metrics, targets, contact_masks, fps, h
             win_g = (g < s) if better == "lower" else (g > s)
             cls_g, cls_s = ("win", "") if win_g else ("", "win")
         fmt = "{:d}" if isinstance(g, int) else "{:.3f}"
-        rows.append(f"<tr><td>{label}</td><td class='{cls_g}'>{fmt.format(g)}</td>"
-                    f"<td class='{cls_s}'>{fmt.format(s)}</td></tr>")
+        show = lambda v: "n/a" if isinstance(v, float) and np.isnan(v) else fmt.format(v)
+        rows.append(f"<tr><td>{label}</td><td class='{cls_g}'>{show(g)}</td>"
+                    f"<td class='{cls_s}'>{show(s)}</td></tr>")
 
     per_effector = []
     for joint in targets:
@@ -435,6 +442,8 @@ def write_report(out_dir, info, results, metrics, targets, contact_masks, fps, h
             [(m, metrics[m]["feet"][side]["vel_xy"], METHOD_COLORS[m], False) for m in ("GMR", "SOMA")],
             "m/s", shade=contact_masks[side]))
     for joint in ("RightHand", "LeftHand"):
+        if joint not in targets:
+            continue
         charts.append(svg_chart(
             f"{joint} position tracking error", t,
             [(m, metrics[m]["tracking"][joint]["pos_err_cm"], METHOD_COLORS[m], False) for m in ("GMR", "SOMA")],
@@ -490,8 +499,18 @@ def render_video(model, qpos_by_method, targets, root_joint, fps, out_path, vide
     datas = {m: mj.MjData(model) for m in qpos_by_method}
     cam = mj.MjvCamera()
     cam.type = mj.mjtCamera.mjCAMERA_FREE
-    cam.distance, cam.azimuth, cam.elevation = 3.2, 150, -12
+    cam.azimuth, cam.elevation = 150, -12
     root_target = targets[root_joint]["pos"]
+
+    # Frame the camera to the robot height (G1 ~1.2 m keeps the original framing; smaller robots zoom in)
+    first = next(iter(qpos_by_method.values()))[0]
+    data = datas[next(iter(datas))]
+    data.qpos[:] = first
+    mj.mj_kinematics(model, data)
+    robot_height = float(data.xpos[:, 2].max())
+    scale = min(1.0, robot_height / 1.2)
+    cam.distance = 3.2 * scale
+    look_z = 0.75 * scale
 
     n = len(next(iter(qpos_by_method.values())))
     step = max(1, int(round(fps / video_fps)))
@@ -502,7 +521,7 @@ def render_video(model, qpos_by_method, targets, root_joint, fps, out_path, vide
             data = datas[method]
             data.qpos[:] = qpos[t]
             mj.mj_kinematics(model, data)
-            cam.lookat[:] = [root_target[t, 0], root_target[t, 1], 0.75]
+            cam.lookat[:] = [root_target[t, 0], root_target[t, 1], look_z]
             renderer.update_scene(data, cam)
             scn = renderer.scene
             for tgt in targets.values():
@@ -528,6 +547,10 @@ def to_jsonable(summary):
 def main():
     args = parse_args()
     sys.path.insert(0, str(REPO_ROOT))
+    from soma_retargeter.robotics import robot_registry
+
+    # Robots added with the SOMA Robot Configurator live here (e.g. assets/soma/robotics/bdx)
+    robot_registry.register_robots_path(str(REPO_ROOT / "assets" / "soma" / "robotics"))
 
     name = pathlib.Path(args.bvh).stem if args.bvh else "_".join(args.prompt.lower().split()[:5]).strip(".")
     out_dir = pathlib.Path(args.out_dir) if args.out_dir else REPO_ROOT / "outputs" / "compare" / name

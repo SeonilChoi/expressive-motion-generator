@@ -1,0 +1,9 @@
+{
+    "name": "bdx",
+    "desc": {
+        "xml_path": "desc/bdx.xml"
+    },
+    "retarget_configs": {
+        "soma": "configs/soma_to_bdx_retargeter_config.json"
+    }
+}

@@ -1,0 +1,57 @@
+{
+    "num_initialization_frames": 10,
+    "num_stabilization_frames": 5,
+    "human_robot_scaler_config": "configs/soma_to_bdx_scaler_config.json",
+    "ik_iterations": 24,
+    "joint_limit_weight": 10.0,
+    "smooth_joint_filter_weight": 40.0,
+    "enable_post_processing": true,
+    "enable_contact_processing": true,
+    "post_processing": {
+        "robot_config": "configs/bdx_post_processing_config.json"
+    },
+    "ik_match_table": {
+        "Hips": {
+            "t_body": "trunk",
+            "r_body": "trunk",
+            "t_weight": 15.0,
+            "r_weight": 10.0
+        },
+        "LeftLeg": {
+            "t_body": "left_hip",
+            "r_body": "left_hip",
+            "t_weight": 1.5,
+            "r_weight": 0.15
+        },
+        "LeftShin": {
+            "t_body": "left_shin",
+            "r_body": "left_shin",
+            "t_weight": 10.0,
+            "r_weight": 1.0
+        },
+        "LeftFoot": {
+            "t_body": "left_foot_link",
+            "r_body": "left_foot_link",
+            "t_weight": 30.0,
+            "r_weight": 2.0
+        },
+        "RightLeg": {
+            "t_body": "right_hip",
+            "r_body": "right_hip",
+            "t_weight": 1.5,
+            "r_weight": 0.15
+        },
+        "RightShin": {
+            "t_body": "right_shin",
+            "r_body": "right_shin",
+            "t_weight": 10.0,
+            "r_weight": 1.0
+        },
+        "RightFoot": {
+            "t_body": "right_foot_link",
+            "r_body": "right_foot_link",
+            "t_weight": 30.0,
+            "r_weight": 2.0
+        }
+    }
+}
