@@ -24,8 +24,18 @@ motion_data/, outputs/       Generated data (not tracked)
 
 ## Install
 
+### conda
+
 ```bash
 conda activate env_kimodo
+pip install -e .
+```
+
+### venv (Windows PowerShell)
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -e .
 ```
 
@@ -33,9 +43,11 @@ SMPL-X body models go in `assets/body_models/smplx/` (`SMPLX_NEUTRAL.npz`, ...).
 
 SOMA Retargeter (Python 3.12+, NVIDIA GPU) is an optional extra:
 
-```bash
+```powershell
 pip install -e ".[soma_retargeter]"
 ```
+
+Run the commands below from the activated environment (`.\.venv\Scripts\Activate.ps1` for venv, `conda activate env_kimodo` for conda).
 
 ## Create motion data
 
