@@ -48,6 +48,8 @@ def parse_args():
     parser.add_argument("--no_postprocess", action="store_true",
                         help="Skip Kimodo foot-skate post-processing (needed without the motion_correction extension).")
     parser.add_argument("--robot", type=str, default="unitree_g1", help="SOMA Retargeter robot name (MJCF robots).")
+    parser.add_argument("--robots_path", type=str, action="append", default=[],
+                        help="Extra directory to scan for robot manifest.json files (repeatable).")
     parser.add_argument("--out_dir", type=str, default=None, help="Output folder (default: outputs/compare/<name>).")
     parser.add_argument("--no_video", action="store_true", help="Skip the side-by-side video.")
     parser.add_argument("--video_fps", type=int, default=30)
@@ -150,6 +152,71 @@ def compute_targets(bvh_path, retargeter_config, scaler_config):
     return targets, fps
 
 
+def _gaussian_smooth(x, sigma):
+    if sigma <= 0 or len(x) < 2:
+        return x
+    r = int(3 * sigma)
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    return np.convolve(np.pad(x, r, mode="edge"), k / k.sum(), mode="valid")
+
+
+def condition_targets(bvh_path, out_path, retargeter_config, scaler_config):
+    """Write a copy of the BVH with robot-specific target conditioning; both retargeters read the result.
+
+    Retargeter config keys (all optional):
+      "level_foot_targets": [joint, ...]  map the foot to a level robot foot (human yaw kept, pitch/roll
+          dropped). Long rigid foot plates with limited ankles (e.g. BDX) cannot follow heel strike /
+          toe-off roll without digging into the floor and driving hip/knee/ankle into their limits.
+      "relative_yaw_limits": {joint: deg}  soft-limit (L * tanh(yaw / L)) the joint's mapped yaw relative
+          to the human root so the robot's yaw joints stay inside their range.
+      "relative_yaw_smoothing": sigma  Gaussian smoothing (frames) of those relative yaws, removing
+          snap twists of the source motion.
+    """
+    level = set(retargeter_config.get("level_foot_targets") or [])
+    yaw_limits = retargeter_config.get("relative_yaw_limits") or {}
+    sigma = float(retargeter_config.get("relative_yaw_smoothing", 0.0))
+    joints = sorted(level | set(yaw_limits))
+    if not joints:
+        return pathlib.Path(bvh_path)
+    from general_motion_retargeting.utils.soma import _parse_bvh, load_soma_global_poses
+
+    names, parents, _, channels, data, _ = _parse_bvh(str(bvh_path))
+    _, _, _, gquat, _ = load_soma_global_poses(str(bvh_path))
+    data = data.copy()
+    col = np.cumsum([0] + [len(c) for c in channels])
+
+    def effector(joint):
+        q_off = R.from_quat(scaler_config["human_joint_offsets"][joint][1])
+        return R.from_quat(gquat[:, names.index(joint)], scalar_first=True) * q_off, q_off
+
+    root_eff, _ = effector(scaler_config["human_root"])
+    root_yaw = R.from_euler("z", root_eff.as_euler("ZYX")[:, 0])
+    for joint in joints:
+        j = names.index(joint)
+        eff, q_off = effector(joint)
+        rel = root_yaw.inv() * eff
+        yaw, pitch, roll = np.unwrap(rel.as_euler("ZYX")[:, 0]), rel.as_euler("ZYX")[:, 1], rel.as_euler("ZYX")[:, 2]
+        if joint in yaw_limits:
+            lim = np.radians(yaw_limits[joint])
+            yaw = _gaussian_smooth(lim * np.tanh(yaw / lim), sigma)
+        if joint in level:
+            pitch, roll = np.zeros_like(pitch), np.zeros_like(roll)
+        eff = root_yaw * R.from_euler("ZYX", np.stack([yaw, pitch, roll], axis=1))
+        local = R.from_quat(gquat[:, parents[j]], scalar_first=True).inv() * (eff * q_off.inv())
+        rot_idx = [k for k, c in enumerate(channels[j]) if c.endswith("rotation")]
+        order = "".join(channels[j][k][0].upper() for k in rot_idx)
+        data[:, col[j] + np.array(rot_idx)] = local.as_euler(order, degrees=True)
+
+    with open(bvh_path, "r", encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    header_end = next(i for i, line in enumerate(lines) if line.strip().startswith("Frame Time:")) + 1
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines[:header_end]) + "\n")
+        for row in data:
+            f.write(" ".join(f"{v:.6f}" for v in row) + "\n")
+    return pathlib.Path(out_path)
+
+
 def run_soma(bvh_path, robot, out_dir):
     import newton
     import warp as wp
@@ -235,6 +302,41 @@ def to_qpos(model, result):
     for j in range(model.njnt):
         if model.jnt_type[j] == mj.mjtJoint.mjJNT_HINGE:
             qpos[:, model.jnt_qposadr[j]] = result["dof"][mj.mj_id2name(model, mj.mjtObj.mjOBJ_JOINT, j)]
+    return qpos
+
+
+def ground_feet(model, qpos, foot_bodies, smooth_sigma=3.0, max_penetration=0.003):
+    """Shift the root height so the lowest sole point stays on z = 0.
+
+    Only applies to models with "<side>_sole_*" contact sites (e.g. BDX). The correction is smoothed
+    over time (Gaussian, smooth_sigma frames) but never lets a sole sink more than max_penetration.
+    """
+    sole_sites = {}
+    for b in foot_bodies:
+        side = b.split("_")[0]
+        sites = [s for s in range(model.nsite)
+                 if (mj.mj_id2name(model, mj.mjtObj.mjOBJ_SITE, s) or "").startswith(f"{side}_sole")]
+        if sites:
+            sole_sites[b] = sites
+    if len(sole_sites) != len(foot_bodies):
+        return qpos
+
+    qpos = qpos.copy()
+    free = [j for j in range(model.njnt) if model.jnt_type[j] == mj.mjtJoint.mjJNT_FREE][0]
+    z_idx = model.jnt_qposadr[free] + 2
+    lift = np.zeros(len(qpos))
+    data = mj.MjData(model)
+    for t in range(len(qpos)):
+        data.qpos[:] = qpos[t]
+        mj.mj_kinematics(model, data)
+        lift[t] = -min(float(data.site_xpos[s, 2]) for sites in sole_sites.values() for s in sites)
+
+    if smooth_sigma > 0 and len(lift) > 1:
+        r = int(3 * smooth_sigma)
+        k = np.exp(-0.5 * (np.arange(-r, r + 1) / smooth_sigma) ** 2)
+        smooth = np.convolve(np.pad(lift, r, mode="edge"), k / k.sum(), mode="valid")
+        lift = np.maximum(smooth, lift - max_penetration)
+    qpos[:, z_idx] += lift
     return qpos
 
 
@@ -551,6 +653,8 @@ def main():
 
     # Robots added with the SOMA Robot Configurator live here (e.g. assets/soma/robotics/bdx)
     robot_registry.register_robots_path(str(REPO_ROOT / "assets" / "soma" / "robotics"))
+    for path in args.robots_path:
+        robot_registry.register_robots_path(path)
 
     name = pathlib.Path(args.bvh).stem if args.bvh else "_".join(args.prompt.lower().split()[:5]).strip(".")
     out_dir = pathlib.Path(args.out_dir) if args.out_dir else REPO_ROOT / "outputs" / "compare" / name
@@ -561,18 +665,24 @@ def main():
 
     retargeter_config, scaler_config, xml_path = load_soma_robot_config(args.robot, out_dir)
     ik_config = build_gmr_ik_config(retargeter_config, scaler_config)
-    targets, fps = compute_targets(bvh_path, retargeter_config, scaler_config)
+    retarget_bvh = condition_targets(bvh_path, out_dir / "source_conditioned.bvh", retargeter_config, scaler_config)
+    if retarget_bvh != bvh_path:
+        print(f"[compare] Robot-conditioned targets: {retarget_bvh}")
+    targets, fps = compute_targets(retarget_bvh, retargeter_config, scaler_config)
 
     print("[compare] Running SOMA Retargeter ...")
-    soma = run_soma(bvh_path, args.robot, out_dir)
+    soma = run_soma(retarget_bvh, args.robot, out_dir)
     print("[compare] Running GMR ...")
-    gmr = run_gmr(bvh_path, ik_config, xml_path, out_dir, fps)
+    gmr = run_gmr(retarget_bvh, ik_config, xml_path, out_dir, fps)
 
     model = make_eval_model(xml_path)
     qpos = {"GMR": to_qpos(model, gmr), "SOMA": to_qpos(model, soma)}
     n = min(len(q) for q in qpos.values())
     qpos = {m: q[:n] for m, q in qpos.items()}
     targets = {j: {"body": v["body"], "pos": v["pos"][:n], "rot": v["rot"][:n]} for j, v in targets.items()}
+
+    foot_bodies = [targets[j]["body"] for j in FOOT_JOINTS.values() if j in targets]
+    qpos = {m: ground_feet(model, q, foot_bodies) for m, q in qpos.items()}
 
     foot_rest = {side: rest_foot_height(model, scaler_config, targets[j]["body"]) for side, j in FOOT_JOINTS.items()}
     contact_masks = human_contact_masks(targets, fps, foot_rest)

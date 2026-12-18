@@ -5,53 +5,72 @@
     "ik_iterations": 24,
     "joint_limit_weight": 10.0,
     "smooth_joint_filter_weight": 40.0,
-    "enable_post_processing": true,
-    "enable_contact_processing": true,
-    "post_processing": {
-        "robot_config": "configs/bdx_post_processing_config.json"
+    "enable_post_processing": false,
+    "enable_contact_processing": false,
+    "level_foot_targets": [
+        "LeftFoot",
+        "RightFoot"
+    ],
+    "relative_yaw_limits": {
+        "LeftFoot": 30.0,
+        "RightFoot": 30.0,
+        "Head": 40.0
     },
+    "relative_yaw_smoothing": 2.0,
     "ik_match_table": {
         "Hips": {
             "t_body": "trunk",
             "r_body": "trunk",
-            "t_weight": 15.0,
+            "t_weight": 30.0,
             "r_weight": 10.0
         },
         "LeftLeg": {
-            "t_body": "left_hip",
-            "r_body": "left_hip",
-            "t_weight": 1.5,
-            "r_weight": 0.15
+            "t_body": "left_thigh",
+            "r_body": "left_thigh",
+            "t_weight": 0.0,
+            "r_weight": 1.0
         },
         "LeftShin": {
             "t_body": "left_shin",
             "r_body": "left_shin",
-            "t_weight": 10.0,
+            "t_weight": 0.0,
             "r_weight": 1.0
         },
         "LeftFoot": {
-            "t_body": "left_foot_link",
-            "r_body": "left_foot_link",
-            "t_weight": 30.0,
-            "r_weight": 2.0
+            "t_body": "left_foot",
+            "r_body": "left_foot",
+            "t_weight": 50.0,
+            "r_weight": 5.0
         },
         "RightLeg": {
-            "t_body": "right_hip",
-            "r_body": "right_hip",
-            "t_weight": 1.5,
-            "r_weight": 0.15
+            "t_body": "right_thigh",
+            "r_body": "right_thigh",
+            "t_weight": 0.0,
+            "r_weight": 1.0
         },
         "RightShin": {
             "t_body": "right_shin",
             "r_body": "right_shin",
-            "t_weight": 10.0,
+            "t_weight": 0.0,
             "r_weight": 1.0
         },
         "RightFoot": {
-            "t_body": "right_foot_link",
-            "r_body": "right_foot_link",
-            "t_weight": 30.0,
-            "r_weight": 2.0
+            "t_body": "right_foot",
+            "r_body": "right_foot",
+            "t_weight": 50.0,
+            "r_weight": 5.0
+        },
+        "Neck1": {
+            "t_body": "neck",
+            "r_body": "neck",
+            "t_weight": 0.0,
+            "r_weight": 1.0
+        },
+        "Head": {
+            "t_body": "head",
+            "r_body": "head",
+            "t_weight": 0.0,
+            "r_weight": 5.0
         }
     }
 }

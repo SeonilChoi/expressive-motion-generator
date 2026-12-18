@@ -114,10 +114,15 @@ Retarget the same SOMA-skeleton motion with both GMR (`mink` QP) and SOMA Retarg
 # Generate a Kimodo-SOMA motion from a text prompt and compare both retargeters
 python scripts\compare_gmr_soma.py --prompt "A person walks forward and waves with the right hand." --duration 6 --no_postprocess
 
-# Compare on an existing SOMA BVH file
-python scripts\compare_gmr_soma.py --bvh assets\soma\motions\bvh\Neutral_walk_forward_002__A057.bvh
+# Compare on an existing SOMA BVH file (e.g. on BDX)
+python scripts\compare_gmr_soma.py --bvh assets\soma\motions\bvh\Neutral_walk_forward_002__A057.bvh --robot bdx
 ```
 
 - Outputs are saved under `outputs\compare\<name>\` (`report.html`, `compare.mp4`, `metrics.json`, `soma.csv`, `gmr.pkl`).
 - Pass `--no_postprocess` when the C++ `motion_correction` extension is not built.
-- Pass `--robot <name>` to change the target robot (default: `unitree_g1`, requires an MJCF robot) or `--no_video` to skip video rendering.
+- Pass `--robot <name>` to change the target robot (default: `unitree_g1`, e.g. `bdx`, requires an MJCF robot) or `--no_video` to skip video rendering.
+- Robot-specific target conditioning can be configured in `assets/soma/robotics/<robot>/configs/soma_to_<robot>_retargeter_config.json` (used by `bdx`):
+  - `level_foot_targets`: list of human foot joints whose pitch/roll are zeroed so flat sole plates stay parallel to the ground.
+  - `relative_yaw_limits`: per-joint `{joint: deg}` soft tanh yaw limit relative to the root heading (e.g. `{"LeftFoot": 30.0, "RightFoot": 30.0, "Head": 40.0}`).
+  - `relative_yaw_smoothing`: Gaussian smoothing sigma (in frames) applied to the conditioned relative yaw.
+  - Both retargeters read the same conditioned BVH (`source_conditioned.bvh`), and models with `<side>_sole_*` sites also get smoothed ground-contact lifting so soles stay on the floor.
