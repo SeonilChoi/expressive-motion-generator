@@ -39,25 +39,37 @@ pip install -e ".[soma_retargeter]"
 
 ## Create motion data
 
+### Speed up repeated generation (optional)
+
+Start the text encoder server once in a separate terminal so `kimodo_gen` does not reload the 8B LLM2Vec encoder on every run:
+
 ```bash
-kimodo_gen "A person stands still." --model Kimodo-SMPLX-RP-v1 --duration 6 --output motion_data\stand
+kimodo_textencoder
 ```
 
-This writes `motion_data\stand.npz` and `motion_data\stand_amass.npz` (the latter is the GMR input).
+It listens on `http://127.0.0.1:9550/` by default and `kimodo_gen` connects to it automatically (override with `TEXT_ENCODER_URL` if needed).
+
+### Generate motion
+
+```bash
+# SMPL-X (for GMR): writes motion_data\stand.npz and motion_data\stand_amass.npz
+kimodo_gen "A person stands still." --model Kimodo-SMPLX-RP-v1 --duration 6 --output motion_data\stand
+
+# SOMA BVH (for SOMA Retargeter): writes motion_data\walk.npz and motion_data\walk.bvh
+kimodo_gen "A person walks forward." --model Kimodo-SOMA-RP-v1.1 --duration 6 --bvh --output motion_data\walk
+```
 
 ## Retarget motion data
+
+### GMR
+
+Retargets SMPL-X (`*_amass.npz`) to MuJoCo robot `.pkl`:
 
 ```bash
 python scripts\smplx_to_robot.py --smplx_file motion_data\stand_amass.npz --robot bdx --save_path outputs\bdx_stand.pkl --rate_limit
 ```
 
-## Visualize motion data
-
-```bash
-python scripts\vis_robot_motion.py --robot bdx --robot_motion_path outputs\bdx_stand.pkl
-```
-
-## SOMA Retargeter
+### SOMA Retargeter
 
 Retargets SOMA-skeleton BVH motion to `unitree_g1`, `unitree_h2`, `booster_t1`, `agibot_x2ultra`, `agibot-a3t3`
 and writes robot CSV. Run from the repository root.
@@ -75,6 +87,12 @@ python scripts\soma_tools\ik_weight_optimizer.py
 ```
 
 See [docs/soma](docs/soma/README.md) for details.
+
+## Visualize motion data
+
+```bash
+python scripts\vis_robot_motion.py --robot bdx --robot_motion_path outputs\bdx_stand.pkl
+```
 
 ## Compare GMR vs SOMA Retargeter
 
